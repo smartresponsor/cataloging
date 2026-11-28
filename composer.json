@@ -9,15 +9,15 @@
       "email": "17111337+taa0662621456@users.noreply.github.com"
     }
   ],
-    "require": {
-        "php": "^8.4",
-        "ext-json": "*",
-        "ext-pdo": "*",
-        "administering/administration": "dev-master",
-        "cruding/crud": "dev-master",
-        "interfacing/interface": "dev-master",
-        "viewing/view": "dev-master",
-        "api-platform/doctrine-orm": "^4.3",
+  "require": {
+    "php": "^8.4",
+    "ext-json": "*",
+    "ext-pdo": "*",
+    "administering/administration": "dev-master",
+    "cruding/crud": "dev-master",
+    "interfacing/interface": "dev-master",
+    "viewing/view": "dev-master",
+    "api-platform/doctrine-orm": "^4.3",
     "api-platform/graphql": "^4.3",
     "api-platform/symfony": "^4.3",
     "doctrine/dbal": "^4.3",
@@ -49,7 +49,8 @@
     "phpstan/phpstan": "^2.1",
     "phpstan/phpstan-doctrine": "^2.0",
     "phpunit/phpunit": "^11.5",
-    "symfony/panther": "^2.4"
+    "symfony/panther": "^2.4",
+    "gating/gate": "dev-master"
   },
   "autoload": {
     "psr-4": {
@@ -165,9 +166,16 @@
     "test:playwright": "npm run test:playwright",
     "test:unit": "@php tools/php/php84.php vendor/bin/phpunit -c phpunit.xml.dist --testsuite unit",
     "test:object-identity": "@php tools/php/php84.php vendor/bin/phpunit -c phpunit.xml.dist tests/Unit/Catalog/CatalogObjectIdentityContractTest.php",
-    "test:coverage": "@php tools/php/php84.php -d xdebug.mode=coverage vendor/bin/phpunit -c phpunit.xml.dist --path-coverage --coverage-text=var/coverage-summary.txt"
+    "test:coverage": "@php tools/php/php84.php -d xdebug.mode=coverage vendor/bin/phpunit -c phpunit.xml.dist --path-coverage --coverage-text=var/coverage-summary.txt",
+    "gate": "@php -d auto_prepend_file=vendor/autoload.php vendor/bin/gating check --target=. --profile=config/gating/cataloging.yaml --severity-config=config/gating/severity.yaml",
+    "quality": [
+      "@cs:check",
+      "@stan",
+      "@test",
+      "@gate"
+    ]
   },
-  "minimum-stability": "stable",
+  "minimum-stability": "dev",
   "prefer-stable": true,
   "config": {
     "allow-plugins": {
@@ -210,7 +218,36 @@
       "options": {
         "symlink": true
       }
+    },
+    {
+      "type": "path",
+      "url": "../Gating",
+      "options": {
+        "symlink": true,
+        "versions": {
+          "gating/gate": "dev-master"
+        }
+      }
+    },
+    {
+      "type": "path",
+      "url": "../Collectioning",
+      "options": {
+        "symlink": true,
+        "versions": {
+          "collectioning/collection": "dev-master"
+        }
+      }
+    },
+    {
+      "type": "path",
+      "url": "../Tabling",
+      "options": {
+        "symlink": true,
+        "versions": {
+          "tabling/table": "dev-master"
+        }
+      }
     }
   ]
 }
-
