@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cataloging\Service;
 
-use App\Cataloging\ValueObject\CategoryProjectionValueNormalizer;
+use App\Cataloging\Normalizer\CategoryProjectionValueNormalizer;
 use Doctrine\DBAL\ParameterType;
 
 /**
