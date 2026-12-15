@@ -38,7 +38,8 @@ final readonly class CatalogCategoryReadScopeService implements CatalogCategoryR
 
         $context = $this->externalIdentityContextResolver->resolveFromRequest($request->request());
         if (null === $context || null === $context->tenant) {
-            return null === $criteria->published() ? $criteria->withPublished(true) : $criteria;
+            // Unscoped readers may only see published records.
+            return $criteria->withPublished(true);
         }
 
         $requestedTenant = $criteria->tenant();
