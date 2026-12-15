@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Cataloging\ValueObject;
 
+use App\Cataloging\Normalizer\CategoryProjectionValueNormalizer;
+
 /**
  * Carries projection/search/list criteria across read-oriented category surfaces.
  */
