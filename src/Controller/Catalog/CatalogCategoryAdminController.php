@@ -55,10 +55,10 @@ final class CatalogCategoryAdminController extends AbstractController
     /**
      * Handles the new workflow.
      *
-     * @return Response|array<string, mixed>
+     * @return Response
      */
     #[Route('/admin/category/new', name: 'admin_category_new')]
-    public function new(Request $request): Response|array
+    public function new(Request $request): Response
     {
         $data = new CategoryAdminCategoryDTO();
         $form = $this->createForm(CategoryAdminCategoryType::class, $data);
@@ -70,7 +70,7 @@ final class CatalogCategoryAdminController extends AbstractController
             return $this->redirectToRoute('admin_category_index');
         }
 
-        return $this->viewPayload('admin-new', [
+        return $this->render('@Cataloging/category/form.html.twig', [
             'form' => $form->createView(),
             'is_edit' => false,
         ]);
@@ -79,10 +79,10 @@ final class CatalogCategoryAdminController extends AbstractController
     /**
      * Handles the edit workflow.
      *
-     * @return Response|array<string, mixed>
+     * @return Response
      */
     #[Route('/admin/category/{id}/edit', name: 'admin_category_edit')]
-    public function edit(int $id, Request $request): Response|array
+    public function edit(int $id, Request $request): Response
     {
         try {
             $category = $this->categoryProjectionReadService->findOne((string) $id);
@@ -103,7 +103,7 @@ final class CatalogCategoryAdminController extends AbstractController
             return $this->redirectToRoute('admin_category_index');
         }
 
-        return $this->viewPayload('admin-edit', [
+        return $this->render('@Cataloging/category/form.html.twig', [
             'form' => $form->createView(),
             'is_edit' => true,
         ]);
