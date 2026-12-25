@@ -89,6 +89,100 @@ final class CatalogRedirectRulePersistenceTest extends TestCase
         $connection->close();
     }
 
+    public function testRejectedFreshInsertDoesNotLeakIntoLaterWrite(): void
+    {
+        [$manager, $connection] = $this->manager();
+        $writer = new CatalogRedirectWriterService($manager);
+
+        try {
+            $writer->write([
+                ['from' => '/old', 'to' => '/rejected', 'locale' => 'en'],
+                ['from' => '/old', 'to' => '/other', 'locale' => 'fr'],
+            ]);
+            self::fail('A rejected fresh insert must fail before flush.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Redirect from_path is already bound to another locale.', $exception->getMessage());
+        }
+
+        self::assertTrue($manager->isOpen());
+        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM redirect_rule'));
+        self::assertSame(1, $writer->write([['from' => '/safe', 'to' => '/kept', 'locale' => 'en']]));
+        self::assertSame('/kept', $connection->fetchOne('SELECT to_path FROM redirect_rule WHERE from_path = ?', ['/safe']));
+        self::assertFalse($connection->fetchOne('SELECT to_path FROM redirect_rule WHERE from_path = ?', ['/old']));
+        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM redirect_rule'));
+
+        $manager->close();
+        $connection->close();
+    }
+
+    public function testRejectedExistingUpdateDoesNotLeakIntoLaterWrite(): void
+    {
+        [$manager, $connection] = $this->manager();
+        $writer = new CatalogRedirectWriterService($manager);
+        self::assertSame(1, $writer->write([['from' => '/old', 'to' => '/original', 'locale' => 'en']]));
+
+        try {
+            $writer->write([
+                ['from' => '/old', 'to' => '/rejected', 'locale' => 'en'],
+                ['from' => '/old', 'to' => '/other', 'locale' => 'fr'],
+            ]);
+            self::fail('A rejected update must fail before changing the managed rule.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Redirect from_path is already bound to another locale.', $exception->getMessage());
+        }
+
+        self::assertTrue($manager->isOpen());
+        self::assertSame('/original', $connection->fetchOne('SELECT to_path FROM redirect_rule WHERE from_path = ?', ['/old']));
+        self::assertSame(1, $writer->write([['from' => '/safe', 'to' => '/kept', 'locale' => 'en']]));
+        self::assertSame('/original', $connection->fetchOne('SELECT to_path FROM redirect_rule WHERE from_path = ?', ['/old']));
+        self::assertSame('/kept', $connection->fetchOne('SELECT to_path FROM redirect_rule WHERE from_path = ?', ['/safe']));
+        self::assertSame('en', $connection->fetchOne('SELECT locale FROM redirect_rule WHERE from_path = ?', ['/old']));
+        self::assertSame(2, (int) $connection->fetchOne('SELECT COUNT(*) FROM redirect_rule'));
+
+        $manager->close();
+        $connection->close();
+    }
+
+    public function testSameLocaleRepeatsAndNullLocaleCollisions(): void
+    {
+        [$manager, $connection] = $this->manager();
+        $writer = new CatalogRedirectWriterService($manager);
+
+        self::assertSame(2, $writer->write([
+            ['from' => ' /old ', 'to' => '/first', 'locale' => ' en '],
+            ['from' => '/old', 'to' => '/last', 'locale' => 'en'],
+        ]));
+        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM redirect_rule'));
+        self::assertSame('/last', $connection->fetchOne('SELECT to_path FROM redirect_rule WHERE from_path = ?', ['/old']));
+        self::assertSame('category-move', $connection->fetchOne('SELECT source FROM redirect_rule WHERE from_path = ?', ['/old']));
+
+        self::assertSame(2, $writer->write([
+            ['from' => '/bare', 'to' => '/one', 'locale' => ''],
+            ['from' => '/bare', 'to' => '/two', 'locale' => null],
+        ]));
+        self::assertSame('/two', $connection->fetchOne('SELECT to_path FROM redirect_rule WHERE from_path = ?', ['/bare']));
+        self::assertNull($connection->fetchOne('SELECT locale FROM redirect_rule WHERE from_path = ?', ['/bare']));
+
+        try {
+            $writer->write([
+                ['from' => '/bare', 'to' => '/changed', 'locale' => ''],
+                ['from' => '/bare', 'to' => '/rejected', 'locale' => 'en'],
+            ]);
+            self::fail('A null locale and another locale must collide.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Redirect from_path is already bound to another locale.', $exception->getMessage());
+        }
+
+        self::assertSame(1, $writer->write([['from' => '/safe', 'to' => '/kept', 'locale' => 'en']]));
+        self::assertSame('/two', $connection->fetchOne('SELECT to_path FROM redirect_rule WHERE from_path = ?', ['/bare']));
+        self::assertNull($connection->fetchOne('SELECT locale FROM redirect_rule WHERE from_path = ?', ['/bare']));
+        self::assertSame('/kept', $connection->fetchOne('SELECT to_path FROM redirect_rule WHERE from_path = ?', ['/safe']));
+        self::assertSame(3, (int) $connection->fetchOne('SELECT COUNT(*) FROM redirect_rule'));
+
+        $manager->close();
+        $connection->close();
+    }
+
     /** @return array{EntityManager, \Doctrine\DBAL\Connection} */
     private function manager(): array
     {
