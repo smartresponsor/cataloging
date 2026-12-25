@@ -17,9 +17,8 @@ final readonly class CatalogRedirectWriterService
     /** @param list<array<string,mixed>> $rows */
     public function write(array $rows): int
     {
-        $writtenCount = 0;
-
         $repository = $this->entityManager->getRepository(CatalogRedirectRuleEntity::class);
+        $planned = [];
         foreach ($rows as $row) {
             $from = $this->stringValue($row, 'from');
             $to = $this->stringValue($row, 'to');
@@ -27,14 +26,39 @@ final readonly class CatalogRedirectWriterService
             if ('' === $from || '' === $to) {
                 continue;
             }
+            $planned[] = ['from' => $from, 'to' => $to, 'locale' => $locale];
+        }
 
-            $entity = $repository->findOneBy(['fromPath' => $from, 'locale' => $locale]);
-            if (!$entity instanceof CatalogRedirectRuleEntity) {
-                $entity = new CatalogRedirectRuleEntity($from, $to, $locale, 'category-move');
-                $this->entityManager->persist($entity);
-            } else {
-                $entity->changeToPath($to);
+        $stored = [];
+        $batchLocale = [];
+        foreach ($planned as $item) {
+            $from = $item['from'];
+            if (!array_key_exists($from, $stored)) {
+                $found = $repository->findOneBy(['fromPath' => $from]);
+                $stored[$from] = $found instanceof CatalogRedirectRuleEntity ? $found : null;
             }
+            $hasIdentity = array_key_exists($from, $batchLocale) || $stored[$from] instanceof CatalogRedirectRuleEntity;
+            $known = array_key_exists($from, $batchLocale)
+                ? $batchLocale[$from]
+                : ($stored[$from] instanceof CatalogRedirectRuleEntity ? $stored[$from]->locale() : null);
+            if ($hasIdentity && $known !== $item['locale']) {
+                throw new \InvalidArgumentException('Redirect from_path is already bound to another locale.');
+            }
+            $batchLocale[$from] = $item['locale'];
+        }
+
+        $writtenCount = 0;
+        $pending = [];
+        foreach ($planned as $item) {
+            $from = $item['from'];
+            $entity = $pending[$from] ?? $stored[$from];
+            if ($entity instanceof CatalogRedirectRuleEntity) {
+                $entity->changeToPath($item['to']);
+            } else {
+                $entity = new CatalogRedirectRuleEntity($from, $item['to'], $item['locale'], 'category-move');
+                $this->entityManager->persist($entity);
+            }
+            $pending[$from] = $entity;
             ++$writtenCount;
         }
 
