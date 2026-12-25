@@ -92,7 +92,9 @@ final readonly class CatalogMoveService implements CategoryMoveInterface
                     continue;
                 }
 
-                $this->updateRow($row['id'], $rebasedPath, $this->depthFromPath($rebasedPath));
+                if (!$dryRun) {
+                    $this->updateRow($row['id'], $rebasedPath, $this->depthFromPath($rebasedPath));
+                }
                 ++$changed;
                 $redirects[] = [
                     'id' => $row['id'],

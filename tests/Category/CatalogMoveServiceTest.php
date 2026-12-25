@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace App\Cataloging\Tests\CategoryEntity;
 
+use App\Cataloging\Entity\Catalog\CatalogCategoryEntity;
 use App\Cataloging\Service\CatalogMoveService;
 use App\Cataloging\Tests\Support\CategoryDoctrineEntityManagerFactory;
 use App\Cataloging\ValueObject\CatalogMoveRequest;
@@ -74,6 +75,58 @@ final class CatalogMoveServiceTest extends TestCase
         $path = $connection->fetchOne('SELECT path FROM category WHERE id = 2');
         self::assertIsScalar($path);
         self::assertSame(self::ROOT_SLUG.'.'.self::ELECTRONICS_SLUG, (string) $path);
+    }
+
+    public function testDryRunDoesNotLeakIntoLaterFlushOnTheSameManager(): void
+    {
+        $connection = $this->createConnection();
+        $entityManager = $this->createEntityManager($connection);
+        $service = new CatalogMoveService($entityManager);
+        $originalElectronics = self::ROOT_SLUG.'.'.self::ELECTRONICS_SLUG;
+        $originalPhones = $originalElectronics.'.'.self::PHONES_SLUG;
+
+        /** @var array{0:int,1:list<array{id:string,from:string,to:string}>} $dry */
+        $dry = $service->move(new CatalogMoveRequest(self::ELECTRONICS_ID, self::FASHION_ID, 'main-tree', 'strict', true));
+
+        self::assertSame(2, $dry[0]);
+        self::assertTrue($entityManager->isOpen());
+
+        $electronics = $entityManager->find(CatalogCategoryEntity::class, (int) self::ELECTRONICS_ID);
+        self::assertInstanceOf(CatalogCategoryEntity::class, $electronics);
+        self::assertSame($originalElectronics, $electronics->getPath());
+        self::assertSame(1, $electronics->getDepth());
+
+        $entityManager->flush();
+
+        self::assertSame($originalElectronics, $connection->fetchOne('SELECT path FROM category WHERE id = 2'));
+        self::assertSame($originalPhones, $connection->fetchOne('SELECT path FROM category WHERE id = 3'));
+        self::assertSame('1', (string) $connection->fetchOne('SELECT depth FROM category WHERE id = 2'));
+    }
+
+    public function testRejectedCycleLeavesTheSameManagerUsable(): void
+    {
+        $connection = $this->createConnection();
+        $entityManager = $this->createEntityManager($connection);
+        $service = new CatalogMoveService($entityManager);
+        $originalElectronics = self::ROOT_SLUG.'.'.self::ELECTRONICS_SLUG;
+
+        try {
+            $service->move(new CatalogMoveRequest(self::ELECTRONICS_ID, self::PHONES_ID, 'main-tree', 'strict'));
+            self::fail('Expected a descendant cycle to be rejected.');
+        } catch (\InvalidArgumentException $exception) {
+            self::assertSame('Cannot move a node under its own descendant.', $exception->getMessage());
+        }
+
+        self::assertTrue($entityManager->isOpen());
+        self::assertSame($originalElectronics, $connection->fetchOne('SELECT path FROM category WHERE id = 2'));
+
+        /** @var array{0:int,1:list<array{id:string,from:string,to:string}>} $moved */
+        $moved = $service->move(new CatalogMoveRequest(self::PHONES_ID, self::FASHION_ID, 'main-tree', 'strict'));
+
+        self::assertSame(1, $moved[0]);
+        self::assertSame($originalElectronics, $connection->fetchOne('SELECT path FROM category WHERE id = 2'));
+        self::assertSame(self::ROOT_SLUG.'.'.self::FASHION_SLUG.'.'.self::PHONES_SLUG, $connection->fetchOne('SELECT path FROM category WHERE id = 3'));
+        self::assertSame('2', (string) $connection->fetchOne('SELECT depth FROM category WHERE id = 3'));
     }
 
     public function testMoveRejectsCycles(): void
