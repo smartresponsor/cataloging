@@ -25,16 +25,34 @@ final class CatalogCategoryProductBindingEntity implements ObjectRelationEntityI
     #[ORM\GeneratedValue]
     private ?int $id = null;
 
+    #[ORM\Column(name: 'category_id', length: 26)]
+    private string $categoryId;
+
+    #[ORM\Column(name: 'product_id', length: 64)]
+    private string $productId;
+
+    #[ORM\Column(name: 'sort_order', type: 'integer')]
+    private int $sortOrder;
+
+    #[ORM\Column(type: 'boolean')]
+    private bool $primaryCategory;
+
     public function __construct(
-        #[ORM\Column(name: 'category_id', length: 26)]
-        private string $categoryId,
-        #[ORM\Column(name: 'product_id', length: 64)]
-        private string $productId,
-        #[ORM\Column(name: 'sort_order', type: 'integer')]
-        private int $sortOrder = 0,
-        #[ORM\Column(type: 'boolean')]
-        private bool $primaryCategory = false,
+        string $categoryId,
+        string $productId,
+        int $sortOrder = 0,
+        bool $primaryCategory = false,
     ) {
+        $categoryId = trim($categoryId);
+        $productId = trim($productId);
+        if ('' === $categoryId || '' === $productId) {
+            throw new \InvalidArgumentException('Category and product ids must not be empty.');
+        }
+
+        $this->categoryId = $categoryId;
+        $this->productId = $productId;
+        $this->sortOrder = $sortOrder;
+        $this->primaryCategory = $primaryCategory;
         $this->initializeObjectIdentity(objectSlug: $categoryId.'-'.$productId);
         $this->initializeObjectAudit();
         $this->initializeObjectState(objectStatus: 'active');
