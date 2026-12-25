@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Cataloging\Tests\Controller;
 
+use App\Cataloging\CatalogingBundle;
 use App\Cataloging\Controller\Catalog\CatalogCategoryAdminController;
 use App\Cataloging\ServiceInterface\CatalogCategoryProjectionReadServiceInterface;
 use PHPUnit\Framework\TestCase;
@@ -11,7 +12,9 @@ use Symfony\Bridge\Twig\Extension\FormExtension;
 use Symfony\Bridge\Twig\Extension\RoutingExtension;
 use Symfony\Bridge\Twig\Extension\TranslationExtension;
 use Symfony\Bridge\Twig\Form\TwigRendererEngine;
+use Symfony\Bundle\TwigBundle\DependencyInjection\TwigExtension;
 use Symfony\Component\DependencyInjection\Container;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Form\Extension\Csrf\CsrfExtension;
 use Symfony\Component\Form\Extension\HttpFoundation\HttpFoundationExtension;
 use Symfony\Component\Form\FormRenderer;
@@ -28,6 +31,8 @@ use Symfony\Component\Security\Csrf\TokenGenerator\UriSafeTokenGenerator;
 use Symfony\Component\Security\Csrf\TokenStorage\TokenStorageInterface;
 use Symfony\Component\Translation\IdentityTranslator;
 use Twig\Environment;
+use Twig\Loader\ArrayLoader;
+use Twig\Loader\ChainLoader;
 use Twig\Loader\FilesystemLoader;
 use Twig\RuntimeLoader\FactoryRuntimeLoader;
 
@@ -80,18 +85,16 @@ final class CatalogCategoryFormTemplateTest extends TestCase
 
     private static function twig(): Environment
     {
-        $root = dirname(__DIR__, 2);
-        $stub = sys_get_temp_dir().'/cataloging-form-base-'.bin2hex(random_bytes(4));
-        mkdir($stub);
-        file_put_contents($stub.'/base.html.twig', "{% block body %}{% endblock %}\n");
-
+        $loader = self::loaderFromBundleWiring();
         $formTheme = dirname((string) (new \ReflectionClass(TwigRendererEngine::class))->getFileName(), 2).'/Resources/views/Form';
-        $loader = new FilesystemLoader();
-        $loader->addPath($root.'/templates');
         $loader->addPath($formTheme);
-        $loader->addPath($stub, 'Interfacing');
 
-        $twig = new Environment($loader, ['strict_variables' => true]);
+        $twig = new Environment(new ChainLoader([
+            $loader,
+            new ArrayLoader([
+                '@Interfacing/base.html.twig' => "{% block body %}{% endblock %}\n",
+            ]),
+        ]), ['strict_variables' => true]);
         $csrf = self::csrf();
         $renderer = new FormRenderer(new TwigRendererEngine(['form_div_layout.html.twig'], $twig), $csrf);
         $twig->addRuntimeLoader(new FactoryRuntimeLoader([
@@ -102,6 +105,82 @@ final class CatalogCategoryFormTemplateTest extends TestCase
         $twig->addExtension(new RoutingExtension(new CatalogCategoryFormUrlGenerator()));
 
         return $twig;
+    }
+
+    /**
+     * Builds the native filesystem loader from TwigBundle using the bundle path only.
+     * The test does not add the Cataloging templates directory itself.
+     */
+    private static function loaderFromBundleWiring(): FilesystemLoader
+    {
+        $bundle = new CatalogingBundle();
+        $bundlePath = $bundle->getPath();
+        $classDirectory = \dirname((string) (new \ReflectionClass($bundle))->getFileName());
+        self::assertSame(\dirname($classDirectory), $bundlePath);
+        self::assertFileExists($bundlePath.'/templates/category/form.html.twig');
+
+        $hostDir = sys_get_temp_dir().'/cataloging-twig-host-'.bin2hex(random_bytes(8));
+        self::assertDirectoryDoesNotExist($hostDir);
+
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.project_dir', $hostDir);
+        $container->setParameter('kernel.charset', 'UTF-8');
+        $container->setParameter('kernel.debug', true);
+        $container->setParameter('kernel.environment', 'test');
+        $container->setParameter('kernel.cache_dir', $hostDir.'/cache');
+        $container->setParameter('kernel.build_dir', $hostDir.'/cache');
+        $container->setParameter('kernel.bundles_metadata', [
+            $bundle->getName() => [
+                'path' => $bundlePath,
+                'namespace' => $bundle->getNamespace(),
+            ],
+        ]);
+
+        (new TwigExtension())->load([
+            [
+                'cache' => false,
+                'strict_variables' => true,
+            ],
+        ], $container);
+
+        $loader = new FilesystemLoader();
+        $registeredTemplates = false;
+        foreach ($container->getDefinition('twig.loader.native_filesystem')->getMethodCalls() as $call) {
+            if (!\is_array($call) || !isset($call[0], $call[1]) || !\is_string($call[0]) || !\is_array($call[1])) {
+                continue;
+            }
+
+            $method = $call[0];
+            $arguments = $call[1];
+            if ('addPath' !== $method || !isset($arguments[0]) || !\is_string($arguments[0])) {
+                continue;
+            }
+
+            $path = str_replace('%%', '%', $arguments[0]);
+            $namespace = $arguments[1] ?? null;
+            if (null !== $namespace && !\is_string($namespace)) {
+                continue;
+            }
+
+            if ('Cataloging' === $namespace || '!Cataloging' === $namespace) {
+                self::assertSame($bundlePath.'/templates', $path);
+                $registeredTemplates = true;
+            } else {
+                self::assertNotSame($bundlePath.'/templates', $path);
+            }
+
+            if (null === $namespace) {
+                $loader->addPath($path);
+            } else {
+                $loader->addPath($path, $namespace);
+            }
+        }
+
+        self::assertTrue($registeredTemplates);
+        self::assertTrue($loader->exists('@Cataloging/category/form.html.twig'));
+        self::assertFalse($loader->exists('category/form.html.twig'));
+
+        return $loader;
     }
 
     private static function csrf(): CsrfTokenManagerInterface

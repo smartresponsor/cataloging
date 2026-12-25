@@ -70,7 +70,7 @@ final class CatalogCategoryAdminController extends AbstractController
             return $this->redirectToRoute('admin_category_index');
         }
 
-        return $this->render('category/form.html.twig', [
+        return $this->render('@Cataloging/category/form.html.twig', [
             'form' => $form->createView(),
             'is_edit' => false,
         ]);
@@ -103,7 +103,7 @@ final class CatalogCategoryAdminController extends AbstractController
             return $this->redirectToRoute('admin_category_index');
         }
 
-        return $this->render('category/form.html.twig', [
+        return $this->render('@Cataloging/category/form.html.twig', [
             'form' => $form->createView(),
             'is_edit' => true,
         ]);
