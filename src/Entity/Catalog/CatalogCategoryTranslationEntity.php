@@ -39,6 +39,12 @@ final class CatalogCategoryTranslationEntity
         #[ORM\Column(name: 'meta_description', type: 'text', nullable: true)]
         private ?string $metaDescription = null,
     ) {
+        $categoryId = trim($categoryId);
+        $locale = trim($locale);
+        if ('' === $categoryId || '' === $locale) {
+            throw new \InvalidArgumentException('Category id and locale must not be empty.');
+        }
+        $this->categoryId = $categoryId;
         $this->initializeObjectIdentity(objectSlug: $categoryId.'-'.$locale);
         $this->initializeObjectAudit();
         $this->initializeObjectLocale(objectLocale: $locale);
