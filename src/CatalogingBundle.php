@@ -22,12 +22,4 @@ final class CatalogingBundle extends Bundle
 
         return $extension instanceof ExtensionInterface ? $extension : new CatalogingExtension();
     }
-
-    /**
-     * Package root. The bundle class lives in src/, and TwigBundle registers templates/ beside that root as @Cataloging.
-     */
-    public function getPath(): string
-    {
-        return \dirname(__DIR__);
-    }
 }

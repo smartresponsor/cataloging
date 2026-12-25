@@ -6,6 +6,7 @@ namespace App\Cataloging\Tests\Controller;
 
 use App\Cataloging\CatalogingBundle;
 use App\Cataloging\Controller\Catalog\CatalogCategoryAdminController;
+use App\Cataloging\DependencyInjection\CatalogingExtension;
 use App\Cataloging\ServiceInterface\CatalogCategoryProjectionReadServiceInterface;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bridge\Twig\Extension\FormExtension;
@@ -85,7 +86,7 @@ final class CatalogCategoryFormTemplateTest extends TestCase
 
     private static function twig(): Environment
     {
-        $loader = self::loaderFromBundleWiring();
+        $loader = self::loaderFromTwigPrepend();
         $formTheme = dirname((string) (new \ReflectionClass(TwigRendererEngine::class))->getFileName(), 2).'/Resources/views/Form';
         $loader->addPath($formTheme);
 
@@ -108,21 +109,26 @@ final class CatalogCategoryFormTemplateTest extends TestCase
     }
 
     /**
-     * Builds the native filesystem loader from TwigBundle using the bundle path only.
+     * Builds the filesystem loader from CatalogingExtension::prepend and TwigExtension.
      * The test does not add the Cataloging templates directory itself.
      */
-    private static function loaderFromBundleWiring(): FilesystemLoader
+    private static function loaderFromTwigPrepend(): FilesystemLoader
     {
         $bundle = new CatalogingBundle();
         $bundlePath = $bundle->getPath();
         $classDirectory = \dirname((string) (new \ReflectionClass($bundle))->getFileName());
-        self::assertSame(\dirname($classDirectory), $bundlePath);
-        self::assertFileExists($bundlePath.'/templates/category/form.html.twig');
+        $templates = \dirname($bundlePath).'/templates';
+        self::assertSame($classDirectory, $bundlePath);
+        self::assertDirectoryDoesNotExist($bundlePath.'/public');
+        self::assertDirectoryDoesNotExist($bundlePath.'/Resources/public');
+        self::assertDirectoryExists(\dirname($bundlePath).'/public');
+        self::assertFileExists($templates.'/category/form.html.twig');
 
         $hostDir = sys_get_temp_dir().'/cataloging-twig-host-'.bin2hex(random_bytes(8));
         self::assertDirectoryDoesNotExist($hostDir);
 
         $container = new ContainerBuilder();
+        $container->registerExtension(new TwigExtension());
         $container->setParameter('kernel.project_dir', $hostDir);
         $container->setParameter('kernel.charset', 'UTF-8');
         $container->setParameter('kernel.debug', true);
@@ -136,12 +142,13 @@ final class CatalogCategoryFormTemplateTest extends TestCase
             ],
         ]);
 
-        (new TwigExtension())->load([
-            [
-                'cache' => false,
-                'strict_variables' => true,
-            ],
-        ], $container);
+        (new CatalogingExtension())->prepend($container);
+        $configs = $container->getExtensionConfig('twig');
+        $configs[] = [
+            'cache' => false,
+            'strict_variables' => true,
+        ];
+        (new TwigExtension())->load($configs, $container);
 
         $loader = new FilesystemLoader();
         $registeredTemplates = false;
@@ -162,11 +169,12 @@ final class CatalogCategoryFormTemplateTest extends TestCase
                 continue;
             }
 
-            if ('Cataloging' === $namespace || '!Cataloging' === $namespace) {
-                self::assertSame($bundlePath.'/templates', $path);
+            self::assertNotSame(\dirname($bundlePath).'/public', $path);
+            if ('Cataloging' === $namespace) {
+                self::assertSame($templates, $path);
                 $registeredTemplates = true;
             } else {
-                self::assertNotSame($bundlePath.'/templates', $path);
+                self::assertNotSame($templates, $path);
             }
 
             if (null === $namespace) {
