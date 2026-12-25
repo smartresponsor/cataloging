@@ -20,6 +20,7 @@ final readonly class CatalogRedirectWriterService
         $writtenCount = 0;
 
         $repository = $this->entityManager->getRepository(CatalogRedirectRuleEntity::class);
+        $pending = [];
         foreach ($rows as $row) {
             $from = $this->stringValue($row, 'from');
             $to = $this->stringValue($row, 'to');
@@ -28,13 +29,17 @@ final readonly class CatalogRedirectWriterService
                 continue;
             }
 
-            $entity = $repository->findOneBy(['fromPath' => $from, 'locale' => $locale]);
-            if (!$entity instanceof CatalogRedirectRuleEntity) {
+            $entity = $pending[$from] ?? $repository->findOneBy(['fromPath' => $from]);
+            if ($entity instanceof CatalogRedirectRuleEntity) {
+                if ($entity->locale() !== $locale) {
+                    throw new \InvalidArgumentException('Redirect from_path is already bound to another locale.');
+                }
+                $entity->changeToPath($to);
+            } else {
                 $entity = new CatalogRedirectRuleEntity($from, $to, $locale, 'category-move');
                 $this->entityManager->persist($entity);
-            } else {
-                $entity->changeToPath($to);
             }
+            $pending[$from] = $entity;
             ++$writtenCount;
         }
 
